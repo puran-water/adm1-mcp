@@ -1,5 +1,16 @@
 # ADM1 MCP Server
 
+## Historical integration and current direction
+
+This repository retains an earlier standalone ADM1 integration. It is not part of PuranOS's current six-server automatic source mirror. The feature list, model assumptions, embedded inference and report-generation routes below describe this repository's implementation, not the current full monorepo.
+
+For current public dynamic-treatment tooling, start with [qsdsan-engine-mcp](https://github.com/puran-water/qsdsan-engine-mcp). Steady-state design is a separate [WaterTAP](https://github.com/puran-water/watertap-engine-mcp) route. Current public tools return structured engineering evidence for the calling LLM to interpret and report; internal proposal and BEP workflows retain their own gates.
+
+No parity or migration is claimed between these implementations. Compare your model, parameters and outputs before changing engines. [Current workflow](https://github.com/puran-water/PuranOS-public/blob/main/docs/workflows.md) · [Puran Water](https://puranwater.com/).
+
+## Retained implementation documentation
+
+
 This MCP server enables natural language control of anaerobic digestion modeling through the internationally recognized Anaerobic Digestion Model No. 1 (ADM1). It bridges Claude or other LLM clients with professional wastewater treatment simulation for process design, optimization, and analysis through conversational prompts.
 
 ## Key Features
