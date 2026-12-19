@@ -266,7 +266,7 @@ def analyze_inhibition(simulation_results):
         safety_recommendations.extend([
             f"Low Safety Margin ({min_safety_margin:.1f}% substrate limitation)",
             "Your system is operating close to maximum substrate utilization rate with minimal safety margin",
-            "Consider reducing HRT to introduce more substrate limitation",
+            "Consider increasing HRT to introduce more substrate limitation and reduce washout risk",
             "Maintain consistent operating conditions",
             "Monitor for inhibitory compounds that could slow the process further",
             "Consider adding additional biomass to increase safety margin"

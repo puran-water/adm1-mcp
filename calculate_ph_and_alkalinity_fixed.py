@@ -204,7 +204,7 @@ def get_component_molarities(stream):
     # Dictionary to store molar concentrations (mol/L) or equivalents (eq/L)
     components_molarity = {}
 
-    # Get component concentrations (assumed in kg/m³ or g/L)
+    # Get component concentrations (QSDsan stream.iconc is in mg/L = g/m³, or eq/m³ for S_cat/S_an)
     concentrations = {}
     # Define the components needed for pH/Alkalinity calculation
     required_comps = ['S_cat', 'S_an', 'S_IC', 'S_IN', 'S_ac', 'S_pro', 'S_bu', 'S_va']
@@ -218,23 +218,23 @@ def get_component_molarities(stream):
                  concentrations[comp_id] = 0.0 # Set to 0 if component missing or value is invalid
 
     # Convert to molarities (mol/L) or equivalents (eq/L)
-    # Note: ADM1 S_cat/S_an are typically in keq/m^3 already. Convert to eq/L.
+    # Note: QSDsan iconc for S_cat/S_an is in eq/m³ (meq/L); divide by 1000 for eq/L.
     if 'S_cat' in concentrations:
-        components_molarity['S_cat'] = concentrations['S_cat'] / 1000.0 # keq/m³ -> eq/L
+        components_molarity['S_cat'] = concentrations['S_cat'] / 1000.0 # eq/m³ -> eq/L
 
     if 'S_an' in concentrations:
-        components_molarity['S_an'] = concentrations['S_an'] / 1000.0 # keq/m³ -> eq/L
+        components_molarity['S_an'] = concentrations['S_an'] / 1000.0 # eq/m³ -> eq/L
 
-    # Convert mass concentrations (kg/m³ or g/L) to molar (mol/L)
+    # Convert mass concentrations (mg/L = g/m³) to molar (mol/L)
     if 'S_IN' in concentrations:
-        # Inorganic nitrogen (as N) -> mol N/L
+        # Inorganic nitrogen (mg N/L) -> mol N/L
         if N_mw > 0:
              components_molarity['S_IN'] = concentrations['S_IN'] / (N_mw * 1000.0)
         else:
              components_molarity['S_IN'] = 0.0
 
     if 'S_IC' in concentrations:
-        # Inorganic carbon (as C) -> mol C/L
+        # Inorganic carbon (mg C/L) -> mol C/L
         if C_mw > 0:
             components_molarity['S_IC'] = concentrations['S_IC'] / (C_mw * 1000.0)
         else:
@@ -242,28 +242,28 @@ def get_component_molarities(stream):
 
     # *** CORRECTED SECTION: Use COD Equivalent Weights for VFAs ***
     if 'S_ac' in concentrations:
-        # Acetate (from kg COD/m³ or g COD/L) -> mol Acetate/L
+        # Acetate (mg COD/L) -> mol Acetate/L
         if COD_EQ_AC > 0:
             components_molarity['S_ac'] = concentrations['S_ac'] / (COD_EQ_AC * 1000.0)
         else:
             components_molarity['S_ac'] = 0.0
 
     if 'S_pro' in concentrations:
-        # Propionate (from kg COD/m³ or g COD/L) -> mol Propionate/L
+        # Propionate (mg COD/L) -> mol Propionate/L
         if COD_EQ_PRO > 0:
              components_molarity['S_pro'] = concentrations['S_pro'] / (COD_EQ_PRO * 1000.0)
         else:
              components_molarity['S_pro'] = 0.0
 
     if 'S_bu' in concentrations:
-        # Butyrate (from kg COD/m³ or g COD/L) -> mol Butyrate/L
+        # Butyrate (mg COD/L) -> mol Butyrate/L
         if COD_EQ_BU > 0:
             components_molarity['S_bu'] = concentrations['S_bu'] / (COD_EQ_BU * 1000.0)
         else:
             components_molarity['S_bu'] = 0.0
 
     if 'S_va' in concentrations:
-        # Valerate (from kg COD/m³ or g COD/L) -> mol Valerate/L
+        # Valerate (mg COD/L) -> mol Valerate/L
         if COD_EQ_VA > 0:
              components_molarity['S_va'] = concentrations['S_va'] / (COD_EQ_VA * 1000.0)
         else:
@@ -356,8 +356,8 @@ def main():
         'S_IC': 0.6,   # kg C/m³ (was 0.5 * C_mw = 6 kg/m³)
         'S_IN': 0.05,  # kg N/m³ (was 0.05 * N_mw = 0.7 kg/m³)
         'S_I': 0.02,
-        'S_cat': 40.0, # keq/m³
-        'S_an': 20.0, # keq/m³
+        'S_cat': 0.04, # keq/m³ (40 eq/m³ in iconc)
+        'S_an': 0.02, # keq/m³ (20 eq/m³ in iconc)
     }
     ws.set_flow_by_concentration(100, test_conc, units=('m3/d', 'kg/m3'))
 

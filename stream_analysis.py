@@ -163,7 +163,7 @@ def analyze_liquid_stream(stream, include_components=False):
             flow = stream.get_total_flow('m3/d')
         except:
             try:
-                flow = stream.F_vol / 1000 * 24  # m3/d
+                flow = stream.F_vol * 24  # m3/d
             except:
                 pass
         

@@ -78,7 +78,7 @@ def create_influent_stream(Q, Temp, concentrations):
         
         # Explicitly set ADM1 nitrogen component values
         if 'S_NH4' not in default_conc and 'S_NH4' in inf.components.IDs:
-            default_conc['S_NH4'] = 25.0  # Default ammonia concentration
+            default_conc['S_NH4'] = 0.14  # Default ammonia concentration (kg N/m3, ~0.01 M)
         if 'S_NO2' not in default_conc and 'S_NO2' in inf.components.IDs:
             default_conc['S_NO2'] = 0.0   # Default nitrite concentration
         if 'S_NO3' not in default_conc and 'S_NO3' in inf.components.IDs:
@@ -186,11 +186,17 @@ def run_simulation(Q, Temp, HRT, concentrations, kinetic_params,
         sys = System('Anaerobic_Digestion', path=(AD,))
         sys.set_dynamic_tracker(eff, gas)
         
-        # Run dynamic simulation
+        # Run dynamic simulation (clip t_eval to t_span to avoid floating-point overshoot)
+        t_eval = np.arange(0, simulation_time + t_step * 0.5, t_step)
+        t_eval = t_eval[t_eval <= simulation_time]
+        if t_eval.size == 0 or not np.isclose(t_eval[-1], simulation_time, rtol=0.0, atol=1e-12):
+            t_eval = np.append(t_eval, simulation_time)
+        else:
+            t_eval[-1] = simulation_time
         sys.simulate(
             state_reset_hook='reset_cache',
             t_span=(0, simulation_time),
-            t_eval=np.arange(0, simulation_time+t_step, t_step),
+            t_eval=t_eval,
             method=method
         )
         
@@ -232,21 +238,45 @@ def calculate_biomass_yields(inf, eff):
     if COD_consumed <= 0:
         return {'VSS_yield': 0, 'TSS_yield': 0}
     
-    # Identify biomass components
+    # Identify active biomass components (excluding inert X_I and undegraded substrate)
     biomass_IDs = ['X_su', 'X_aa', 'X_fa', 'X_c4', 'X_pro', 'X_ac', 'X_h2']
-    
-    # Get the solids concentrations
-    eff_vss = eff.get_VSS()  # mg/L
-    inf_vss = inf.get_VSS()  # mg/L
-    
-    # Get TSS (total suspended solids) - all particulates 
-    eff_tss = eff.get_TSS()  # mg/L
-    inf_tss = inf.get_TSS()  # mg/L
-    
-    # Calculate the biomass yield as the amount of effluent biomass per unit of substrate consumed
-    # For anaerobic digestion, we're interested in how much biomass remains relative to what was degraded
-    vss_yield = eff_vss / COD_consumed  # mg/mg = kg/kg
-    tss_yield = eff_tss / COD_consumed  # mg/mg = kg/kg
+
+    def _biomass_conc(stream, active_ids, volatile):
+        try:
+            if volatile:
+                val = stream.composite('solids', subgroup=active_ids, volatile=True)
+            else:
+                val = stream.composite('solids', subgroup=active_ids)
+            if val is not None:
+                return float(val)
+        except Exception:
+            pass
+        if hasattr(stream, 'iconc'):
+            return float(sum(stream.iconc[cid] for cid in active_ids))
+        return None
+
+    eff_ids = set(getattr(getattr(eff, 'components', None), 'IDs', ()))
+    inf_ids = set(getattr(getattr(inf, 'components', None), 'IDs', ()))
+    active_biomass_IDs = [cid for cid in biomass_IDs if cid in eff_ids and cid in inf_ids]
+
+    eff_bio_vss = _biomass_conc(eff, active_biomass_IDs, volatile=True) if active_biomass_IDs else None
+    inf_bio_vss = _biomass_conc(inf, active_biomass_IDs, volatile=True) if active_biomass_IDs else None
+    eff_bio_tss = _biomass_conc(eff, active_biomass_IDs, volatile=False) if active_biomass_IDs else None
+    inf_bio_tss = _biomass_conc(inf, active_biomass_IDs, volatile=False) if active_biomass_IDs else None
+
+    if eff_bio_vss is not None and inf_bio_vss is not None:
+        vss_yield = (eff_bio_vss - inf_bio_vss) / COD_consumed  # mg/mg = kg/kg
+    else:
+        eff_vss = eff.get_VSS()  # mg/L
+        inf_vss = inf.get_VSS()  # mg/L
+        vss_yield = (eff_vss - inf_vss) / COD_consumed  # mg/mg = kg/kg
+
+    if eff_bio_tss is not None and inf_bio_tss is not None:
+        tss_yield = (eff_bio_tss - inf_bio_tss) / COD_consumed  # mg/mg = kg/kg
+    else:
+        eff_tss = eff.get_TSS()  # mg/L
+        inf_tss = inf.get_TSS()  # mg/L
+        tss_yield = (eff_tss - inf_tss) / COD_consumed  # mg/mg = kg/kg
     
     return {
         'VSS_yield': vss_yield,  # kg VSS/kg COD

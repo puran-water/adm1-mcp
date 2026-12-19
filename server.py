@@ -443,7 +443,7 @@ def validate_feedstock_charge_balance(relative_tolerance: float = None) -> str:
     except Exception as e:
         sys.stderr.write(f"DEBUG ERROR in validate_feedstock_charge_balance: {str(e)}\n")
         sys.stderr.flush()
-        traceback.print_exc(stderr=True)
+        traceback.print_exc(file=sys.stderr)
         return json.dumps({"success": False, "error": f"An unexpected error occurred: {str(e)}"}, indent=2)
 
 @mcp.tool()

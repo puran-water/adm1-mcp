@@ -59,7 +59,7 @@ def get_component_conc(stream, component_id):
             # Fallback to calculating from mass
             if stream.F_vol > 0:
                 try:
-                    return stream.imass[component_id] * 1000 / stream.F_vol / 24 # kg/m3 to mg/L
+                    return stream.imass[component_id] * 1000 / stream.F_vol  # kg/m3 to mg/L
                 except:
                     pass
                 
@@ -324,7 +324,16 @@ def calculate_biomass_yields(inf, eff):
         COD_consumed = influent_COD - effluent_COD  # mg/L
 
         if COD_consumed <= 0:
-            return {'VSS_yield': 0, 'TSS_yield': 0}
+            return {
+                'VSS_yield': 0,
+                'TSS_yield': 0,
+                'VSS_prod': 0,
+                'TSS_prod': 0,
+                'COD_removed': 0
+            }
+
+        # Identify active biomass components (excluding inert X_I and undegraded substrate)
+        biomass_IDs = ['X_su', 'X_aa', 'X_fa', 'X_c4', 'X_pro', 'X_ac', 'X_h2']
 
         # Get the solids concentrations
         eff_vss = safe_get(eff, 'get_VSS') or 0  # mg/L
@@ -334,9 +343,38 @@ def calculate_biomass_yields(inf, eff):
         eff_tss = safe_get(eff, 'get_TSS') or safe_composite(eff, 'solids') or 0  # mg/L
         inf_tss = safe_get(inf, 'get_TSS') or safe_composite(inf, 'solids') or 0  # mg/L
 
-        # Calculate the biomass yield as the amount of effluent biomass per unit of substrate consumed
-        vss_yield = eff_vss / COD_consumed  # mg/mg = kg/kg
-        tss_yield = eff_tss / COD_consumed  # mg/mg = kg/kg
+        def _biomass_conc(stream, active_ids, volatile):
+            try:
+                if volatile:
+                    val = stream.composite('solids', subgroup=active_ids, volatile=True)
+                else:
+                    val = stream.composite('solids', subgroup=active_ids)
+                if val is not None:
+                    return float(val)
+            except Exception:
+                pass
+            if hasattr(stream, 'iconc'):
+                return float(sum(stream.iconc[cid] for cid in active_ids))
+            return None
+
+        eff_ids = set(getattr(getattr(eff, 'components', None), 'IDs', ()))
+        inf_ids = set(getattr(getattr(inf, 'components', None), 'IDs', ()))
+        active_biomass_IDs = [cid for cid in biomass_IDs if cid in eff_ids and cid in inf_ids]
+
+        eff_bio_vss = _biomass_conc(eff, active_biomass_IDs, volatile=True) if active_biomass_IDs else None
+        inf_bio_vss = _biomass_conc(inf, active_biomass_IDs, volatile=True) if active_biomass_IDs else None
+        eff_bio_tss = _biomass_conc(eff, active_biomass_IDs, volatile=False) if active_biomass_IDs else None
+        inf_bio_tss = _biomass_conc(inf, active_biomass_IDs, volatile=False) if active_biomass_IDs else None
+
+        if eff_bio_vss is not None and inf_bio_vss is not None:
+            vss_yield = (eff_bio_vss - inf_bio_vss) / COD_consumed  # mg/mg = kg/kg
+        else:
+            vss_yield = (eff_vss - inf_vss) / COD_consumed  # mg/mg = kg/kg
+
+        if eff_bio_tss is not None and inf_bio_tss is not None:
+            tss_yield = (eff_bio_tss - inf_bio_tss) / COD_consumed  # mg/mg = kg/kg
+        else:
+            tss_yield = (eff_tss - inf_tss) / COD_consumed  # mg/mg = kg/kg
 
         # Calculate solids production rates
         vss_prod = eff_vss * eff.F_vol * 24 / 1000  # kg VSS/d
@@ -362,7 +400,7 @@ def calculate_biomass_yields(inf, eff):
             'COD_removed': 0
         }
 
-def analyze_biomass_yields(inf_stream, eff_stream):
+def analyze_biomass_yields(inf_stream, eff_stream, biogas=None):
     """Calculate and analyze biomass yields"""
     if inf_stream is None or eff_stream is None:
         return {
@@ -376,11 +414,9 @@ def analyze_biomass_yields(inf_stream, eff_stream):
 
         # Calculate methane yield
         methane_flow = 0.0
-        try:
+        if biogas is not None:
             gas_data = calculate_gas_properties(biogas)
             methane_flow = gas_data['methane_flow']
-        except:
-            pass
 
         try:
             # Calculate the COD removed in kg/d
@@ -566,16 +602,16 @@ def calculate_nutrient_limitations(effluent, system):
             if adm1_params and 'KS_IN' in adm1_params:
                 KS_IN = adm1_params['KS_IN'] * 1000  # Convert from kg-N/m3 to mg-N/L
             else:
-                # Default value from ADM1 literature if not accessible (Batstone et al., 2002)
-                KS_IN = 0.0001 * 1000  # 0.0001 kg/m3 = 0.1 mg-N/L, typical for methanogens in ADM1
-                print("Warning: Could not retrieve KS_IN from simulation, using default value of 0.1 mg-N/L.")
+                # Default value from ADM1 literature if not accessible (Batstone et al., 2002): 1e-4 M
+                KS_IN = 1e-4 * 14.0067 * 1000  # 1e-4 kmol-N/m3 = 0.001401 kg-N/m3 = 1.401 mg-N/L
+                print("Warning: Could not retrieve KS_IN from simulation, using default value of 1.40 mg-N/L.")
         except Exception as e:
             print(f"Error retrieving KS_IN: {e}. Using default value.")
-            KS_IN = 0.0001 * 1000  # Default fallback
+            KS_IN = 1e-4 * 14.0067 * 1000  # Default fallback (mg-N/L)
         
-        # Phosphorus half-saturation constant (if modeled, use a typical value as placeholder)
+        # Phosphorus half-saturation constant (if modeled, use a typical ASM2d value as placeholder)
         # Note: Phosphorus is not standard in ADM1, so using a typical value if needed
-        K_P_H = 0.01 * 1000  # Convert from kg-P/m3 to mg-P/L (0.01 kg/m3 = 10 mg/L)
+        K_P_H = 0.01  # 0.01 mg-P/L (1e-5 kg-P/m3, ASM2d default)
         
         # Calculate Monod limitation factors
         # Nitrogen limitation factor for heterotrophs/methanogens
